@@ -1,4 +1,4 @@
-## 0.1.0 (Unreleased)
+## 0.1.0 (December 3, 2026)
 
 The first public release.
 
@@ -19,3 +19,5 @@ NOTES:
 * resource/hubspot_property, resource/hubspot_property_group: `unversioned` is deprecated. Leave `version` unset instead.
 * resource/hubspot_property, resource/hubspot_property_group: a change to `name` or `version` forces replacement only when the stored HubSpot name changes. The plan shows `hubspot_name`.
 * resource/hubspot_property: a destroy archives the property, because HubSpot has no hard delete for properties. Set the provider's `destroy_behavior = "error"` to refuse the destroy.
+* resource/hubspot_pipeline: HubSpot does not create a pipeline without a stage, so the provider creates each pipeline with a stage labelled "New" at `display_order` 0. Declare a `hubspot_pipeline_stage` labelled "New" to manage that stage: it adopts the stage and updates it to match the config. Give the other stages display orders from 1.
+* resource/hubspot_pipeline_stage: HubSpot does not delete the last stage of a pipeline. A delete of that stage leaves it in HubSpot, removes it from the state and shows a warning. The delete of the pipeline removes the stage.
