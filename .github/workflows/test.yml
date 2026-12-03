@@ -1,0 +1,79 @@
+# Unit tests on every pull request and push to main. The acceptance tests
+# create and archive real objects, so they run only by hand (workflow_dispatch)
+# against a HubSpot developer test account.
+#
+# Repository secret for the acceptance tests:
+#   HUBSPOT_ACCESS_TOKEN  Service key or private app token of a test account.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      acceptance:
+        description: Run the acceptance tests against the test account
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go build -v ./...
+      - run: go vet ./...
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - run: go generate ./...
+      - name: Fail when the generated docs are out of date
+        run: git diff --compact-summary --exit-code -- docs || (echo "Run 'go generate ./...' and commit the docs." && exit 1)
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -cover ./...
+
+  acceptance:
+    if: github.event_name == 'workflow_dispatch' && inputs.acceptance
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    concurrency: acceptance # One run at a time: the tests share one portal.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - run: go test -v -count=1 -timeout 30m ./internal/acctest/...
+        env:
+          TF_ACC: "1"
+          HUBSPOT_ACCESS_TOKEN: ${{ secrets.HUBSPOT_ACCESS_TOKEN }}

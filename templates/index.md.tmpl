@@ -1,0 +1,53 @@
+---
+page_title: "Provider: HubSpot"
+description: |-
+  Manage the configuration of a HubSpot CRM: properties, property groups, pipelines, pipeline stages, custom object schemas and association labels.
+---
+
+# HubSpot Provider
+
+Use the HubSpot provider to manage the configuration of a HubSpot CRM as code:
+
+- property groups and properties, including enumeration options and calculated properties
+- pipelines and pipeline stages, for deals, tickets, standard objects (`0-<n>`) and custom objects (`2-<n>`)
+- custom object schemas and their associations
+- association labels
+
+The provider does not manage CRM records (contacts, companies, deals, tickets), workflows, lists, forms, users or teams.
+
+## Example Usage
+
+{{ tffile "examples/provider/provider.tf" }}
+
+## Authentication
+
+The provider authenticates with a private app access token. Set `access_token`, or set the `HUBSPOT_ACCESS_TOKEN` environment variable.
+
+Give the token the CRM schema scopes of each object type that you manage, for example `crm.schemas.contacts.write` for properties on contacts. Custom objects need `crm.schemas.custom.write`. When a scope is missing, HubSpot answers 403, and the provider shows HubSpot's message.
+
+Tokens are per portal. Use a different token, and a different provider configuration, for each portal.
+
+## Name versioning
+
+HubSpot keeps the name of an archived property, so a new property cannot use it. HubSpot does not delete a property group that has held properties. `hubspot_property` and `hubspot_property_group` therefore have an optional `version` attribute:
+
+- Without `version`, HubSpot stores `name` as written.
+- With `version`, HubSpot stores `<name>_v<version>`. To change a field that HubSpot does not let you change (`type`, `field_type`, `has_unique_value`), raise the version. The provider creates the new property and archives the old one.
+
+`hubspot_name` holds the name that HubSpot stores. Use it, not `name`, when one resource refers to another, for example in `hubspot_property.group_name`.
+
+## Destroy
+
+HubSpot has no hard delete for properties: a destroy archives the property. By default the provider archives it and shows a warning. Set `destroy_behavior = "error"` to make the provider refuse such a destroy, so that a person archives the property in HubSpot.
+
+## HubSpot behaviour that the provider handles
+
+- **Partial applies.** When a create finds that a property, a property group or a pipeline stage already exists, for example after an apply that stopped half way, the provider takes the existing object under management. It refuses when the existing object differs in a field that cannot change, or when it is archived.
+- **Calculated properties.** HubSpot rewrites a stored formula: it adds parentheses and spaces, and it can write `86400000` as `86400000.0`. The provider compares formulas by meaning, so the rewrite does not show as a change.
+- **Pipelines.** HubSpot stores a pipeline and its stages as one document, and parallel stage writes lose updates. The provider writes the stages of one pipeline one at a time.
+- **Custom objects.** HubSpot applies a schema create or update some seconds after it answers. The provider waits until a read shows the change.
+- **Rate limits.** The provider sends at most 9 requests a second. It retries a 429 after the `Retry-After` time, and a 5xx with exponential backoff.
+
+The provider calls the HubSpot API version `2026-03`.
+
+{{ .SchemaMarkdown | trimspace }}

@@ -1,0 +1,11 @@
+# Build output
+/.bin/
+/dist/
+/terraform-provider-hubspot
+*.exe
+
+# Terraform / OpenTofu working files
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
