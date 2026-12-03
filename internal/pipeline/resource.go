@@ -31,6 +31,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -73,7 +74,14 @@ func (r *Resource) Schema(_ context.Context, _ resource.SchemaRequest, resp *res
 	resp.Schema = schema.Schema{
 		Description: "Manages a HubSpot pipeline on deals, tickets, a standard " +
 			"object, or a custom object. Stages are managed separately via " +
-			"hubspot_pipeline_stage.",
+			"hubspot_pipeline_stage.\n\n" +
+			"HubSpot does not create a pipeline without a stage, so the provider " +
+			"creates the pipeline with one stage labelled \"New\" at display_order 0. " +
+			"To manage that stage, declare a hubspot_pipeline_stage labelled \"New\": " +
+			"it adopts the existing stage and updates it to match the config. Give the " +
+			"other stages display orders from 1. HubSpot keeps the \"New\" stage at " +
+			"position 0 and moves another stage at that position down, so that stage " +
+			"shows a change on every plan.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:    true,
@@ -116,6 +124,11 @@ func (r *Resource) Schema(_ context.Context, _ resource.SchemaRequest, resp *res
 			"archived": schema.BoolAttribute{
 				Computed:    true,
 				Description: "True when archived in HubSpot. Read-only.",
+				// Keep the known value in the plan, so that an update does
+				// not show it as "known after apply".
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseNonNullStateForUnknown(),
+				},
 			},
 		},
 	}

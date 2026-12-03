@@ -9,9 +9,15 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
-// A deal pipeline with two stages. The stages of one pipeline are written one
-// at a time (HubSpot loses parallel stage writes), so two stages also cover
-// that lock.
+// A deal pipeline with three stages. The stages of one pipeline are written
+// one at a time (HubSpot loses parallel stage writes), so the stages also
+// cover that lock.
+//
+// hubspot_pipeline creates the pipeline with a placeholder stage labelled
+// "New" at display_order 0, because HubSpot does not create a pipeline
+// without a stage. The "new" stage adopts it, which also covers
+// adopt-on-create. Without it, HubSpot keeps the placeholder at position 0
+// and moves the other stages down, and the plan after the apply is not empty.
 func TestAccPipeline_dealsWithStages(t *testing.T) {
 	label := randomLabel("TF acceptance")
 	const pipeline = "hubspot_pipeline.test"
@@ -24,11 +30,20 @@ resource "hubspot_pipeline" "test" {
   label       = %q
 }
 
+resource "hubspot_pipeline_stage" "new" {
+  object_type   = hubspot_pipeline.test.object_type
+  pipeline_id   = hubspot_pipeline.test.pipeline_id
+  label         = "New"
+  display_order = 0
+  probability   = 0.1
+  is_closed     = false
+}
+
 resource "hubspot_pipeline_stage" "open" {
   object_type   = hubspot_pipeline.test.object_type
   pipeline_id   = hubspot_pipeline.test.pipeline_id
   label         = "Open"
-  display_order = 0
+  display_order = 1
   probability   = 0.2
   is_closed     = false
 }
@@ -37,7 +52,7 @@ resource "hubspot_pipeline_stage" "won" {
   object_type   = hubspot_pipeline.test.object_type
   pipeline_id   = hubspot_pipeline.test.pipeline_id
   label         = %q
-  display_order = 1
+  display_order = 2
   probability   = 1.0
   is_closed     = true
 }
@@ -54,6 +69,8 @@ resource "hubspot_pipeline_stage" "won" {
 					resource.TestCheckResourceAttr(pipeline, "label", label),
 					resource.TestCheckResourceAttrSet(pipeline, "pipeline_id"),
 					resource.TestCheckResourceAttr(won, "is_closed", "true"),
+					// The adopted placeholder takes the config's probability.
+					resource.TestCheckResourceAttr("hubspot_pipeline_stage.new", "probability", "0.1"),
 				),
 			},
 			{

@@ -4,11 +4,14 @@ page_title: "hubspot_pipeline Resource - HubSpot"
 subcategory: ""
 description: |-
   Manages a HubSpot pipeline on deals, tickets, a standard object, or a custom object. Stages are managed separately via hubspot_pipeline_stage.
+  HubSpot does not create a pipeline without a stage, so the provider creates the pipeline with one stage labelled "New" at display_order 0. To manage that stage, declare a hubspot_pipeline_stage labelled "New": it adopts the existing stage and updates it to match the config. Give the other stages display orders from 1. HubSpot keeps the "New" stage at position 0 and moves another stage at that position down, so that stage shows a change on every plan.
 ---
 
 # hubspot_pipeline (Resource)
 
 Manages a HubSpot pipeline on deals, tickets, a standard object, or a custom object. Stages are managed separately via hubspot_pipeline_stage.
+
+HubSpot does not create a pipeline without a stage, so the provider creates the pipeline with one stage labelled "New" at display_order 0. To manage that stage, declare a hubspot_pipeline_stage labelled "New": it adopts the existing stage and updates it to match the config. Give the other stages display orders from 1. HubSpot keeps the "New" stage at position 0 and moves another stage at that position down, so that stage shows a change on every plan.
 
 ## Example Usage
 
