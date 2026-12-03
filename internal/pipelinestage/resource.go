@@ -493,14 +493,26 @@ func (r *Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 		return
 	}
 
-	err := r.client.DeletePipelineStage(ctx,
+	kept, err := r.client.DeletePipelineStageUnlessLast(ctx,
 		state.ObjectType.ValueString(),
 		state.PipelineID.ValueString(),
 		state.StageID.ValueString())
-	if err == nil || client.IsNotFound(err) {
+	if err != nil && !client.IsNotFound(err) {
+		resp.Diagnostics.AddError("Failed to delete pipeline stage", err.Error())
 		return
 	}
-	resp.Diagnostics.AddError("Failed to delete pipeline stage", err.Error())
+	if kept {
+		resp.Diagnostics.AddWarning(
+			"Last pipeline stage left in HubSpot",
+			fmt.Sprintf(
+				"Stage %q (%s) is the last stage of pipeline %q on %s. HubSpot does not allow a "+
+					"pipeline without a stage, so the stage stays in HubSpot and is removed from the "+
+					"state. A delete of the pipeline also deletes the stage. To keep the pipeline, "+
+					"keep at least one hubspot_pipeline_stage for it.",
+				state.Label.ValueString(), state.StageID.ValueString(),
+				state.PipelineID.ValueString(), state.ObjectType.ValueString()),
+		)
+	}
 }
 
 func (r *Resource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {

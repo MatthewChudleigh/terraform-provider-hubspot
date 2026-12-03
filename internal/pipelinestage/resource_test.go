@@ -903,6 +903,17 @@ func (f *fakeHubSpot) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id := parts[6]
+		// Mirror HubSpot: a pipeline must keep at least one stage.
+		onPipeline := 0
+		for key := range f.stages {
+			if strings.HasPrefix(key, keyPrefix) {
+				onPipeline++
+			}
+		}
+		if _, ok := f.stages[keyPrefix+id]; ok && onPipeline == 1 {
+			http.Error(w, `{"message":"Pipeline must have at least one stage"}`, http.StatusBadRequest)
+			return
+		}
 		delete(f.stages, keyPrefix+id)
 		w.WriteHeader(http.StatusNoContent)
 	default:
@@ -1028,6 +1039,61 @@ func TestLifecycle_Deals_CRUD(t *testing.T) {
 	r.Delete(ctx, resource.DeleteRequest{State: updResp.State}, delResp)
 	if delResp.Diagnostics.HasError() {
 		t.Fatalf("delete: %v", delResp.Diagnostics)
+	}
+}
+
+// A destroy of a pipeline and all of its stages deletes the stages first.
+// HubSpot refuses to delete the last one, so Delete keeps it with a warning
+// and the pipeline delete removes it. Found by the acceptance test, whose
+// destroy failed with "Pipeline must have at least one stage".
+func TestDelete_KeepsLastStageOfPipeline(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	r := &Resource{client: newTestClient(srv)}
+	sr := schemaResponse(t)
+	ctx := context.Background()
+
+	stage := func(id, label string, order int64) model {
+		return model{
+			ID:           types.StringValue("deals/p9/" + id),
+			ObjectType:   types.StringValue("deals"),
+			PipelineID:   types.StringValue("p9"),
+			StageID:      types.StringValue(id),
+			Label:        types.StringValue(label),
+			DisplayOrder: types.Int64Value(order),
+			Probability:  types.Float64Value(0.1),
+			IsClosed:     types.BoolValue(false),
+			Archived:     types.BoolValue(false),
+		}
+	}
+	f.stages["deals/p9/1"] = client.PipelineStage{ID: "1", Label: "New", Metadata: map[string]string{"probability": "0.1"}}
+	f.stages["deals/p9/2"] = client.PipelineStage{ID: "2", Label: "Won", DisplayOrder: 1, Metadata: map[string]string{"probability": "1.0"}}
+
+	first := buildState(t, sr, stage("1", "New", 0))
+	firstResp := &resource.DeleteResponse{State: first}
+	r.Delete(ctx, resource.DeleteRequest{State: first}, firstResp)
+	if firstResp.Diagnostics.HasError() || firstResp.Diagnostics.WarningsCount() != 0 {
+		t.Fatalf("delete of the first stage: %v", firstResp.Diagnostics)
+	}
+	if _, ok := f.stages["deals/p9/1"]; ok {
+		t.Fatal("the first stage was not deleted")
+	}
+
+	last := buildState(t, sr, stage("2", "Won", 1))
+	lastResp := &resource.DeleteResponse{State: last}
+	r.Delete(ctx, resource.DeleteRequest{State: last}, lastResp)
+	if lastResp.Diagnostics.HasError() {
+		t.Fatalf("delete of the last stage: %v", lastResp.Diagnostics)
+	}
+	if lastResp.Diagnostics.WarningsCount() != 1 {
+		t.Errorf("want one warning for the kept stage, got %v", lastResp.Diagnostics)
+	}
+	if _, ok := f.stages["deals/p9/2"]; !ok {
+		t.Error("the last stage was deleted; HubSpot refuses that")
+	}
+	for _, req := range f.requestLog {
+		if strings.HasPrefix(req, "DELETE ") && strings.Contains(req, "/stages/2") {
+			t.Errorf("sent a DELETE for the last stage: %s", req)
+		}
 	}
 }
 

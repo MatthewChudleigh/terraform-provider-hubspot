@@ -82,10 +82,31 @@ func (c *Client) UpdatePipelineStage(ctx context.Context, objectType, pipelineID
 	return &out, nil
 }
 
-// DeletePipelineStage deletes a stage.
-func (c *Client) DeletePipelineStage(ctx context.Context, objectType, pipelineID, stageID string) error {
+// DeletePipelineStageUnlessLast deletes a stage, unless it is the last stage
+// of its pipeline. Then it deletes nothing and returns kept = true.
+//
+// HubSpot refuses to delete the last stage of a pipeline ("Pipeline must have
+// at least one stage"). A destroy removes the stages before their pipeline,
+// so without this check the destroy of a pipeline and all of its stages fails
+// on the stage that goes last. The pipeline delete then removes that stage.
+//
+// The list and the delete run under the pipeline lock, so two parallel
+// deletes on one pipeline cannot both see the other stage and delete both.
+// When the pipeline no longer exists, its stages are gone too: the result is
+// kept = false and a nil error.
+func (c *Client) DeletePipelineStageUnlessLast(ctx context.Context, objectType, pipelineID, stageID string) (kept bool, err error) {
 	defer c.LockPipeline(objectType, pipelineID)()
+	stages, err := c.ListPipelineStages(ctx, objectType, pipelineID)
+	if err != nil {
+		if IsNotFound(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("list the stages of the pipeline: %w", err)
+	}
+	if len(stages) == 1 && stages[0].ID == stageID {
+		return true, nil
+	}
 	path := fmt.Sprintf("/crm/pipelines/%s/%s/%s/stages/%s",
 		apiVersion, url.PathEscape(objectType), url.PathEscape(pipelineID), url.PathEscape(stageID))
-	return c.Do(ctx, "DELETE", path, nil, nil)
+	return false, c.Do(ctx, "DELETE", path, nil, nil)
 }
